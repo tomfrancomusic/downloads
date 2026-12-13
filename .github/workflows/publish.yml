@@ -1,0 +1,32 @@
+# Publishes lossless downloads for https://tomfrancomusic.github.io
+# A push to a branch named upload/<release-slug> containing a files/ folder
+# creates (or updates) the GitHub Release <release-slug>, attaches the FLAC files
+# (plus a zip of them when the release has several tracks), then deletes the upload branch.
+name: Publish release files
+on:
+  push:
+    branches: ['upload/**']
+permissions:
+  contents: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or update the release, attach files, delete the upload branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -e
+          SLUG="${BRANCH#upload/}"
+          cd files
+          TITLE="$(cat TITLE 2>/dev/null || echo "$SLUG")"
+          ZIP="$(cat ZIPNAME 2>/dev/null || true)"
+          if [ -n "$ZIP" ]; then zip -0 -q -X "$ZIP" *.flac cover.jpg; fi
+          if ! gh release view "$SLUG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$SLUG" -R "$GITHUB_REPOSITORY" --target main --title "$TITLE" --notes-file NOTES
+          fi
+          gh release upload "$SLUG" -R "$GITHUB_REPOSITORY" --clobber *.flac ${ZIP:+"$ZIP"}
+          git push origin --delete "$BRANCH"
