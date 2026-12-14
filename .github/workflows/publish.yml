@@ -2,6 +2,8 @@
 # A push to a branch named upload/<release-slug> containing a files/ folder
 # creates (or updates) the GitHub Release <release-slug>, attaches the FLAC files
 # (plus a zip of them when the release has several tracks), then deletes the upload branch.
+# No third-party or versioned actions on purpose: only git, zip and the gh CLI of the runner,
+# so nothing here goes out of date when GitHub retires an action runtime.
 name: Publish release files
 on:
   push:
@@ -13,7 +15,6 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - name: Create or update the release, attach files, delete the upload branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -21,7 +22,8 @@ jobs:
         run: |
           set -e
           SLUG="${BRANCH#upload/}"
-          cd files
+          git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$GITHUB_REPOSITORY.git" work
+          cd work/files
           TITLE="$(cat TITLE 2>/dev/null || echo "$SLUG")"
           ZIP="$(cat ZIPNAME 2>/dev/null || true)"
           if [ -n "$ZIP" ]; then zip -0 -q -X "$ZIP" *.flac cover.jpg; fi
@@ -29,4 +31,4 @@ jobs:
             gh release create "$SLUG" -R "$GITHUB_REPOSITORY" --target main --title "$TITLE" --notes-file NOTES
           fi
           gh release upload "$SLUG" -R "$GITHUB_REPOSITORY" --clobber *.flac ${ZIP:+"$ZIP"}
-          git push origin --delete "$BRANCH"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
